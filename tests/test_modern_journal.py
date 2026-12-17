@@ -59,6 +59,13 @@ class ModernJournal(unittest.TestCase):
             for kind in ('descriptor','payload','revoke','commit'):
                 with self.subTest(version=version,kind=kind):
                     report,tx=self.parse(fixture(version=version,corrupt=kind,multi=True)); self.assertFalse(tx); self.assertGreater(report['rejected_starts'],0)
+    def test_rejection_diagnostics(self):
+        report,tx=self.parse(fixture(corrupt='payload'))
+        self.assertFalse(tx)
+        self.assertGreater(report['rejection_reasons'].get('journal payload checksum mismatch',0),0)
+        self.assertEqual(sum(report['rejection_reasons'].values()),report['rejected_starts'])
+        self.assertLessEqual(len(report['rejection_examples']),32)
+        self.assertTrue(all(x['sequence']==123 for x in report['rejection_examples']))
     def test_superblock_corruption(self):
         with self.assertRaisesRegex(Bad,'superblock checksum'): self.parse(fixture(corrupt='super'))
     def test_escape(self):

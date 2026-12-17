@@ -227,7 +227,7 @@ class Journal:
         self.seed=crc32c(self.uuid)
         if self.checksum_version>1:
             if s[80]!=4 or crc32c(s[:252]+bytes(4)+s[256:1024])!=be32(s,252): raise Bad('journal superblock checksum mismatch or unknown type')
-        self.tx={}; self.index=defaultdict(list); self.revokes=defaultdict(set); self.rejected=0; self.ambiguous=set()
+        self.tx={}; self.index=defaultdict(list); self.revokes=defaultdict(set); self.rejected=0; self.rejection_reasons=defaultdict(int); self.rejection_examples=[]; self.ambiguous=set()
     def block(self,j): return self.src.read(j*self.bs,self.bs)
     def next(self,j): return self.first if j+1==self.total else j+1
     def tags(self,data):
@@ -313,8 +313,12 @@ class Journal:
                 if prev in prefix: break
                 prefix.add(prev); j=prev
             try: t,visited=self.transaction(j)
-            except Bad:
-                self.rejected+=1; failed.add(sq); continue
+            except Bad as exc:
+                reason=str(exc)
+                self.rejected+=1; self.rejection_reasons[reason]+=1; failed.add(sq)
+                if len(self.rejection_examples)<32:
+                    self.rejection_examples.append(dict(position=pos, start=j, sequence=sq, reason=reason))
+                continue
             if sq in self.ambiguous: continue
             if sq in chains:
                 old,seen=chains[sq]
@@ -353,7 +357,7 @@ class Journal:
             s=prev
         return None
     def report(self):
-        return dict(checksum={1:'legacy_crc32_v1',2:'crc32c_v2',3:'crc32c_v3'}[self.checksum_version],historical_completeness='not_guaranteed',head_sequence=self.seq,start=self.start,journal_errno=self.errno,rejected_starts=self.rejected,ambiguous_sequences=sorted(self.ambiguous),transactions=[dict({k:v for k,v in t.items() if k not in ('tags','revokes')},blocks=len(t['tags']),revoked=len(t['revokes'])) for t in self.tx.values()])
+        return dict(checksum={1:'legacy_crc32_v1',2:'crc32c_v2',3:'crc32c_v3'}[self.checksum_version],historical_completeness='not_guaranteed',head_sequence=self.seq,start=self.start,journal_errno=self.errno,rejected_starts=self.rejected,rejection_reasons=dict(self.rejection_reasons),rejection_examples=self.rejection_examples,ambiguous_sequences=sorted(self.ambiguous),transactions=[dict({k:v for k,v in t.items() if k not in ('tags','revokes')},blocks=len(t['tags']),revoked=len(t['revokes'])) for t in self.tx.values()])
 
 def candidate(fs,j,ino,seq,raw=None):
     if ino<11 or ino==fs.jino: raise Bad('reserved inode')

@@ -40,6 +40,11 @@ sudo umount -- "$T/mnt"
 e2fsck -fn "$IMG"
 # Independently verify expected payload, no synthetic Journal supplied.
 python3 "$ROOT/ext4-recovery" analyze journal "$IMG" > "$T/journal.json"
+cat "$T/journal.json"
+# Independent view of the disposable kernel-generated journal, for CI diagnosis.
+if command -v debugfs >/dev/null; then
+  debugfs -R 'logdump -O' "$IMG" 2>&1 | head -n 120 || true
+fi
 python3 "$ROOT/ext4-recovery" plan image "$IMG" --inode "$INO" > "$T/plan.json"
 python3 - "$T" "$INO" "$ROOT" <<'PY'
 import hashlib,json,pathlib,subprocess,sys
