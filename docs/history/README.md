@@ -1,0 +1,1 @@
+Historical v0.2–v0.4 engineering notes. They describe the scope at the time and are superseded by the root README and current release gate. Historical limitations (e.g. v1-only parser, root-only names) are not current feature descriptions.

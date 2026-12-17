@@ -1,0 +1,23 @@
+# Changelog
+
+## 0.5.0rc1
+
+- Installable Python package, versioned CLI and dependency doctor.
+- JBD2 v2/v3 CRC32C superblock, descriptor, tag payload, revoke and commit validation; retains v1 support. Historical completeness remains uncertain.
+- Bounded historical root-to-entry path evidence and explicit single-file export with hash/readback checks.
+- Clone batch simulation supports reviewed UTF-8 relative paths and creates missing non-indexed directories after global payload reservation; rejects symlinks, traversal and prefix conflicts.
+- Exact block-delta archive creation/verification without applying changes; independent source and reconstructed image hashes.
+- Reject non-clean journal state for recovery candidates, retain offline regular-file and independent-fsck defaults.
+- Add strict local release check, CI tests for independent fsck and real kernel Journal, synthetic demo and safety/release documents. Those CI checks are not yet executed.
+
+## 0.4 preview
+
+Batch reservation/relink, copy and explicit reflink clone modes, per-file and full-image verification. No raw-device writeback.
+
+## 0.3 preview
+
+Single-file metadata relink on private image clone using libext2fs.
+
+## 0.2 preview
+
+Read-only ext4/JBD2 v1 image analysis, historical inode and extent candidates, bitmap checks and content hash preview.

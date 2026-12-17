@@ -1,0 +1,130 @@
+# ext4-recovery-lab
+
+**0.5.0rc1 — offline recovery research preview / 离线恢复研究预览版**
+
+A command-line toolkit for inspecting retained ext4/JBD2 metadata, planning recovery candidates, exporting candidate content, and experimenting with metadata-only relinking on an isolated image clone. It grew out of a multi-terabyte accidental-deletion incident. It is not a production undelete utility or a repair tool for live disks.
+
+面向 ext4 大规模误删除的统一命令行工具。通过历史 inode、extent 与目录项分析尚可恢复的文件，在隔离镜像副本中重建文件引用，尽量复用原数据块。另提供 DSM 文件完整性审计及块差异证据归档。
+
+> **Safety boundary / 安全边界：** all image inputs must be immutable, offline regular files starting at the ext4 partition's first byte. No raw block devices, journal replay, live mounts, automatic repair, original-image writes or `apply` command. Preserve an independent backup first. `simulate` writes only to a newly created private image clone. Passing local checks does not prove historical file contents are intact.
+
+## Install / 安装
+
+Linux, Python 3.8+ (syntax compatibility; local tests run on Python 3.13). Analysis uses only the Python standard library. Clone simulation additionally requires a C compiler, libext2fs headers/libraries and e2fsprogs.
+
+```sh
+# Debian / Ubuntu development VM
+sudo apt install python3 python3-venv build-essential libext2fs-dev e2fsprogs
+python3 -m venv .venv
+. .venv/bin/activate
+python3 -m pip install .
+ext4-recovery --version
+ext4-recovery doctor
+```
+
+Without installation use `python3 ext4-recovery` from the source directory. No root privileges are required for ordinary image analysis or simulation. Do not execute the internal C helper directly; it trusts the caller to provide an already-isolated clone fd.
+
+## Start with a synthetic example
+
+```sh
+python3 scripts/demo.py --output /tmp/ext4-demo
+```
+
+Creates a new 32 MiB fixture in a new directory, with real libext2fs metadata and a **synthetic** historical journal, then analyzes and exports a known deleted file. Add `--simulate` only when e2fsck is available. The demo never opens an existing disk or image for writing.
+
+## Command reference
+
+| Command | Purpose |
+|---|---|
+| `doctor` | Local dependency report; no mount or device probes |
+| `analyze image` | Filesystem geometry and features |
+| `analyze journal` | Retained committed JBD2 history, checksum v1/v2/v3 |
+| `analyze directory-history` | Historical directory leaves at an explicit sequence |
+| `analyze paths` | Bounded historical path evidence from the root at one sequence |
+| `plan image` | Candidate inode/extent mappings and allocation/conflict checks |
+| `preview inode` | SHA256 of current candidate logical bytes |
+| `export` | Export a selected candidate to a new regular file |
+| `simulate` / `simulate-batch` | Relink one or more files on a fresh isolated image clone |
+| `delta create` / `delta verify` | Archive and verify exact block-level changes without writing an image |
+| `audit scan` / `audit compare` | DSM inventory and exact-version baseline comparison |
+| `analyze timeline`, `analyze extent-node`, `analyze directory-block`, `plan extents` | Standalone exported metadata/TSV research tools |
+
+### Offline analysis
+
+```sh
+ext4-recovery analyze image filesystem.img
+ext4-recovery analyze journal filesystem.img > transactions.json
+ext4-recovery plan image filesystem.img > candidates.json
+ext4-recovery analyze paths filesystem.img --sequence 50 --inode 11
+ext4-recovery preview inode filesystem.img --inode 11 --sequence 50
+ext4-recovery export filesystem.img --inode 11 --sequence 50 \
+    --output recovered-file.bin --expected-sha256 TRUSTED_ORIGINAL_SHA256
+```
+
+The numeric IDs above are fixture examples. Select actual IDs from the candidate report, and replace the placeholder hash with a trusted historical digest (or omit the option if none exists). The commands that read history accept `--journal journal.bin` for a separately exported journal. A matching UUID is necessary but does not establish that the image and journal are from the same capture. Prefer the internal journal when possible.
+
+`candidate_only` means the implemented local checks passed. `blocked` means some allocation state is unknown, the inode is ambiguous/reused, blocks overlap, checksums are unavailable, or filesystem/journal state is not clean. Some invalid candidates are rejected entirely. A free block today does not establish that its contents were never overwritten. `sha256_preview` is a digest of candidate bytes now, not a historical authenticity claim. Sparse holes and unwritten extents are logically zero-filled. Export requires a new output file, and checks its contents before publication.
+
+`analyze paths` traverses retained directory leaves from historical root inode 2 without using present-day blocks to fill missing history. Historical paths can be incomplete. Dirents do not store inode generation; name evidence must be reviewed manually. Raw component names are retained as hex. HTree index blocks are not reconstructed.
+
+### Metadata-only clone simulation
+
+```json
+[
+  {"inode": 11, "sequence": 50, "name": "恢复/电影 A.bin"},
+  {"inode": 12, "sequence": 50, "name": "恢复/电影 B.bin"}
+]
+```
+
+```sh
+ext4-recovery simulate-batch filesystem.img --journal journal.bin \
+    --plan batch.json --output recovered.img > simulation.json
+ext4-recovery delta create filesystem.img recovered.img --output blocks.delta
+ext4-recovery delta verify filesystem.img blocks.delta
+```
+
+- Manually select candidate inode/sequence pairs and relative UTF-8 output paths. Optional `expected_sha256` must be a trusted historical digest. Absolute paths, empty components, `.`/`..`, controls, existing destinations, symbolic-link parents, duplicate names/inodes and file/directory conflicts are rejected.
+- Before creating any directory or extent tree, the batch reserves every selected payload block and inode. The clone is checked before and after by `e2fsck -fn` (exit 0 required). It also checks logical contents, physical mappings, bitmap allocation, checksums, directory entries and full image hashes. A failed operation does not publish an output clone. No original bytes are written by this tool. The native helper is an implementation detail, not a security sandbox.
+- New files use mode 0600 and new directories 0700. Original UID/GID, mode, ACLs, xattrs, timestamps, hard links and original path identity are not restored automatically. Existing parent directories must have supported, non-indexed, checksum-valid directory structures.
+- Default image/aggregate logical data limit: 256 MiB; explicit `--max-image-bytes` can increase it. Additional limits: 1000 files, 100000 extent ranges and 1048576 payload blocks per batch, 1024 UTF-8 bytes / 16 components per path. This is not yet a multi-terabyte writeback engine.
+- `--clone-mode reflink` requests Linux FICLONE. If unavailable, it fails rather than falling back to full copy. Reflink still reads the full images for audit. Device-mapper snapshots are not implemented. Ordinary `copy` is the default.
+- `--allow-no-fsck` is an explicit **synthetic-test exception**, not a production mode. If e2fsck is present, failures cannot be bypassed. Do not use the exception with irreplaceable data.
+- Block-delta archives hold `manifest.json`, `before.bin` and `after.bin`. Verification reconstructs the result hash in memory, checks each before-image block and both whole-image hashes. No block writes or apply operation. The archive is neither a cryptographic signature nor an authorized metadata-only patch, and may contain private content. Keep it local, never upload actual recovery archives as GitHub fixtures.
+
+### DSM audit
+
+```sh
+ext4-recovery audit scan --output ./inventory
+ext4-recovery audit compare --current current.jsonl \
+    --baseline baseline.jsonl --output ./diff
+```
+
+Requires the same DSM platform, build and update identity in both inventories. This is an inventory comparison, not a system repair or a snapshot of a live system. Review scan errors and intentional RR customizations separately. See [the Chinese recovery handbook](docs/recovery-guide.zh.md) for the actual incident methodology, including COW safety and controlled writeback prerequisites.
+
+## Compatibility and status
+
+Supported parsing scope: ext4 with 1/2/4 KiB blocks, supported 32/64-bit group descriptors, extents, metadata checksums and retained internal JBD2 history. Modern CRC32C v2/v3 and legacy CRC32 v1 records are validated using the supported formats. CRC v1 revoke records have no per-block checksum; v2/v3 checksums do not prove all preceding transaction records survived in a historical ring. Encrypted/inline/unknown layouts, external journal devices, fast commits, unsupported checksum modes and incompatible features are rejected. The engine is not a complete filesystem checker. The source must be offline and stable; reading may affect host access times.
+
+Local tests use libext2fs-created metadata and synthetic journals with independently generated checksums, including corrupt records, reused inodes, sparse files, Unicode paths, and recovery-clone/delta verification. The local environment lacks independent e2fsck/mke2fs and supported reflink. Real kernel journal integration and independent fsck are explicitly required by the GitHub CI configuration, **not yet run or passed** here. See [release status](docs/RELEASE-GATE.md) and `TEST-RESULTS.txt`.
+
+```sh
+python3 -m unittest discover -s tests -v
+python3 scripts/release-check.py --require-fsck
+# Only on an isolated disposable Linux VM (creates its own loop-backed fixture):
+bash scripts/test-kernel-journal.sh
+```
+
+## Roadmap / 后续
+
+1. Pass independent e2fsck and real kernel journal tests on supported Linux runners; test reflink success on an appropriate filesystem.
+2. Expand historical directory tree evidence, indexed directory handling and journal retention cases; benchmark large batch extent construction.
+3. Design a safe, genuinely scalable COW backend and resumable validated metadata plan. No production device writeback until independent testing, failure injection, backup and rollback requirements are satisfied.
+
+The release candidate is intended for a **private development repository**. No public licensing decision has been made. Third-party libext2fs is used as a separately installed system dependency, not vendored. See [CONTRIBUTING](CONTRIBUTING.md) and [SECURITY](SECURITY.md).
+
+## Technical references
+
+- Linux kernel ext4 journal specification: https://docs.kernel.org/filesystems/ext4/journal.html
+- Linux ext4 on-disk structures: https://docs.kernel.org/filesystems/ext4/
+- e2fsck manual: https://man7.org/linux/man-pages/man8/e2fsck.8.html
+- reflink: https://man7.org/linux/man-pages/man2/FICLONE.2const.html

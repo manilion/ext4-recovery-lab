@@ -1,0 +1,142 @@
+ext4-recovery-lab 0.5.0rc1 — LOCAL VALIDATION (2026-12-17)
+Runtime: Linux x86_64, Python 3.13.5
+Unit/integration test methods: 73; passed: 72; skipped: 1; failures: 0.
+Executed in 8 independent unittest discovery groups to stay within the local tool timeout.
+The one skip: host filesystem does not support FICLONE. The explicit no-fallback failure test passed.
+C fixture generator and native relink: gcc -Wall -Wextra -Werror -O2 compiled successfully.
+Python 3.8 syntax: AST compatibility checked; not a Python 3.8 runtime test.
+Synthetic 32 MiB fixture demo: known 6000-byte payload exported and source SHA256 unchanged.
+Wheel: built locally without network; installed into an isolated target directory and executed from outside checkout.
+Installed wheel relink: experimental_clone_without_fsck; 1 recovered file under a UTF-8 path; trusted payload SHA256 matched; source hash unchanged; 7 changed blocks.
+Installed wheel delta: 7 changed blocks, reconstructed result hash verified.
+Strict gate: refused with "Missing required dependency: e2fsck". Independent fsck, real kernel Journal, actual reflink success, dm-snapshot and raw-device apply NOT verified here. The CI configuration and kernel test shell syntax have been prepared, but remote CI has NOT been run.
+No real NAS disks, incident data, private files or credentials used in tests. Synthetic journal fixtures are not actual kernel-produced transactions.
+
+=== test_batch ===
+test_bad_second_hash_is_atomic (test_batch.Batch.test_bad_second_hash_is_atomic) ... ok
+test_batch_payload_and_exact_inode (test_batch.Batch.test_batch_payload_and_exact_inode) ... ok
+test_cli_batch (test_batch.Batch.test_cli_batch) ... ok
+test_delta_corruption_and_wrong_base (test_batch.Batch.test_delta_corruption_and_wrong_base) ... ok
+test_delta_limit_and_no_device (test_batch.Batch.test_delta_limit_and_no_device) ... ok
+test_delta_roundtrip (test_batch.Batch.test_delta_roundtrip) ... ok
+test_duplicate_inode_and_name (test_batch.Batch.test_duplicate_inode_and_name) ... ok
+test_fsck_failure_prevents_publication (test_batch.Batch.test_fsck_failure_prevents_publication) ... ok
+test_invalid_relative_paths (test_batch.Batch.test_invalid_relative_paths) ... ok
+test_native_overlap_refused (test_batch.Batch.test_native_overlap_refused) ... ok
+test_nested_unicode_paths (test_batch.Batch.test_nested_unicode_paths) ... ok
+test_path_prefix_conflict (test_batch.Batch.test_path_prefix_conflict) ... ok
+test_real_reflink_if_supported (test_batch.Batch.test_real_reflink_if_supported) ... skipped 'reflink unavailable; no full-copy fallback: [Errno 95] Operation not supported'
+test_reflink_explicit_no_fallback (test_batch.Batch.test_reflink_explicit_no_fallback) ... ok
+test_refuse_plan_symlink (test_batch.Batch.test_refuse_plan_symlink) ... ok
+test_reverse_batch_order (test_batch.Batch.test_reverse_batch_order) ... ok
+
+----------------------------------------------------------------------
+Ran 16 tests in 7.201s
+
+OK (skipped=1)
+
+=== test_cli ===
+test_apply_not_available (test_cli.CLI.test_apply_not_available) ... ok
+test_extent (test_cli.CLI.test_extent) ... ok
+test_help (test_cli.CLI.test_help) ... ok
+test_reject_device (test_cli.CLI.test_reject_device) ... ok
+test_timeline (test_cli.CLI.test_timeline) ... ok
+test_version_and_doctor (test_cli.ReleaseCLI.test_version_and_doctor) ... ok
+
+----------------------------------------------------------------------
+Ran 6 tests in 8.593s
+
+OK
+
+=== test_dsm_audit ===
+test_reference_absolute_symlink (test_dsm_audit.DSMAudit.test_reference_absolute_symlink) ... ok
+test_scan_compare_missing_and_changed (test_dsm_audit.DSMAudit.test_scan_compare_missing_and_changed) ... ok
+test_wrong_version_refused (test_dsm_audit.DSMAudit.test_wrong_version_refused) ... ok
+
+----------------------------------------------------------------------
+Ran 3 tests in 0.015s
+
+OK
+
+=== test_export_paths ===
+test_exact_export (test_export_paths.ExportPaths.test_exact_export) ... ok
+test_existing_and_symlink (test_export_paths.ExportPaths.test_existing_and_symlink) ... ok
+test_hash_failure_no_output (test_export_paths.ExportPaths.test_hash_failure_no_output) ... ok
+test_limit_no_output (test_export_paths.ExportPaths.test_limit_no_output) ... ok
+test_missing_leaf_never_guessed (test_export_paths.ExportPaths.test_missing_leaf_never_guessed) ... ok
+test_modern_journal_end_to_end (test_export_paths.ExportPaths.test_modern_journal_end_to_end) ... ok
+test_path_evidence (test_export_paths.ExportPaths.test_path_evidence) ... ok
+test_sparse_export (test_export_paths.ExportPaths.test_sparse_export) ... ok
+test_unknown_sequence (test_export_paths.ExportPaths.test_unknown_sequence) ... ok
+
+----------------------------------------------------------------------
+Ran 9 tests in 11.648s
+
+OK
+
+=== test_image_engine ===
+test_crc_vectors (test_image_engine.Checksums.test_crc_vectors) ... ok
+test_device_and_symlink (test_image_engine.Checksums.test_device_and_symlink) ... ok
+test_actual_deleted_inode_and_content (test_image_engine.RealExt4.test_actual_deleted_inode_and_content) ... ok
+test_bad_commit_crc (test_image_engine.RealExt4.test_bad_commit_crc) ... ok
+test_cli_end_to_end (test_image_engine.RealExt4.test_cli_end_to_end) ... ok
+test_current_block_allocated (test_image_engine.RealExt4.test_current_block_allocated) ... ok
+test_current_inode_allocated (test_image_engine.RealExt4.test_current_inode_allocated) ... ok
+test_historical_directory_leaf (test_image_engine.RealExt4.test_historical_directory_leaf) ... ok
+test_internal_journal_mapping (test_image_engine.RealExt4.test_internal_journal_mapping) ... ok
+test_legacy_group_descriptor_checksum (test_image_engine.RealExt4.test_legacy_group_descriptor_checksum) ... ok
+test_multiple_block_sizes (test_image_engine.RealExt4.test_multiple_block_sizes) ... ok
+test_real_external_extent_node_and_sparse_data (test_image_engine.RealExt4.test_real_external_extent_node_and_sparse_data) ... ok
+test_revoke_prefix_across_wrap (test_image_engine.RealExt4.test_revoke_prefix_across_wrap) ... ok
+test_revoke_tag_conflict (test_image_engine.RealExt4.test_revoke_tag_conflict) ... ok
+test_ring_wrap_and_sequence_wrap (test_image_engine.RealExt4.test_ring_wrap_and_sequence_wrap) ... ok
+test_superblock_checksum (test_image_engine.RealExt4.test_superblock_checksum) ... ok
+test_wrong_journal_uuid (test_image_engine.RealExt4.test_wrong_journal_uuid) ... ok
+
+----------------------------------------------------------------------
+Ran 17 tests in 1.704s
+
+OK
+
+=== test_modern_journal ===
+test_corruption (test_modern_journal.ModernJournal.test_corruption) ... ok
+test_escape (test_modern_journal.ModernJournal.test_escape) ... ok
+test_superblock_corruption (test_modern_journal.ModernJournal.test_superblock_corruption) ... ok
+test_v2_v3_sizes_widths_wrap (test_modern_journal.ModernJournal.test_v2_v3_sizes_widths_wrap) ... ok
+
+----------------------------------------------------------------------
+Ran 4 tests in 0.510s
+
+OK
+
+=== test_readonly ===
+test_directory_entry (test_readonly.Tests.test_directory_entry) ... ok
+test_extent_leaf (test_readonly.Tests.test_extent_leaf) ... ok
+test_overlap (test_readonly.Tests.test_overlap) ... ok
+test_timeline (test_readonly.Tests.test_timeline) ... ok
+
+----------------------------------------------------------------------
+Ran 4 tests in 0.002s
+
+OK
+
+=== test_simulator ===
+test_block_sizes (test_simulator.Simulator.test_block_sizes) ... ok
+test_default_fsck_gate (test_simulator.Simulator.test_default_fsck_gate) ... ok
+test_existing_directory_and_symlink (test_simulator.Simulator.test_existing_directory_and_symlink) ... ok
+test_existing_symlink (test_simulator.Simulator.test_existing_symlink) ... ok
+test_expected_hash (test_simulator.Simulator.test_expected_hash) ... ok
+test_no_overwrite (test_simulator.Simulator.test_no_overwrite) ... ok
+test_nonempty_journal_not_safe_for_recovery (test_simulator.Simulator.test_nonempty_journal_not_safe_for_recovery) ... ok
+test_regular (test_simulator.Simulator.test_regular) ... ok
+test_reject_bad_name (test_simulator.Simulator.test_reject_bad_name) ... ok
+test_reject_device (test_simulator.Simulator.test_reject_device) ... ok
+test_reject_live_inode (test_simulator.Simulator.test_reject_live_inode) ... ok
+test_reject_used (test_simulator.Simulator.test_reject_used) ... ok
+test_size_cap (test_simulator.Simulator.test_size_cap) ... ok
+test_sparse_depth_one (test_simulator.Simulator.test_sparse_depth_one) ... ok
+
+----------------------------------------------------------------------
+Ran 14 tests in 23.226s
+
+OK

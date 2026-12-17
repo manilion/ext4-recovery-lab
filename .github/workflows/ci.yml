@@ -1,0 +1,31 @@
+name: Offline ext4 research toolkit
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  unit-and-fsck:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {python: '3.8', os: ubuntu-22.04}
+          - {python: '3.10', os: ubuntu-24.04}
+          - {python: '3.12', os: ubuntu-24.04}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: sudo apt-get update && sudo apt-get install -y build-essential libext2fs-dev e2fsprogs
+      - run: python3 -m pip install .
+      - run: ext4-recovery --version && ext4-recovery doctor
+      - run: python3 scripts/release-check.py --require-fsck
+  kernel-journal:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y build-essential libext2fs-dev e2fsprogs
+      - run: bash scripts/test-kernel-journal.sh

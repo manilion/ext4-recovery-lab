@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=61", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ext4-recovery-lab"
+version = "0.5.0rc1"
+description = "Offline ext4 and JBD2 recovery research toolkit; clone-only experimental relink"
+readme = "README.md"
+requires-python = ">=3.8"
+dependencies = []
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Topic :: System :: Filesystems",
+]
+
+[project.scripts]
+ext4-recovery = "ext4_recovery.cli:main"
+
+[tool.setuptools]
+packages = ["ext4_recovery"]
+include-package-data = false
+
+[tool.setuptools.package-data]
+ext4_recovery = ["native/*.c"]
