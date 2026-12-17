@@ -245,7 +245,15 @@ class Journal:
             p+=width
             if flags&~15 or flags&4: raise Bad('unsupported tag flags')
             if not flags&2:
-                if p+16>limit or data[p:p+16]!=self.uuid: raise Bad('tag UUID mismatch')
+                if p+16>limit: raise Bad('truncated tag UUID')
+                tag_uuid=data[p:p+16]
+                # Linux commit.c copies journal->j_uuid here, which can remain
+                # zero for an internal journal. The checksum seed instead comes
+                # from the journal superblock UUID, already bound to fs.uuid.
+                # Accept zero only with modern descriptor and payload checksums;
+                # never accept an arbitrary nonmatching, nonzero UUID.
+                if tag_uuid!=self.uuid and not (modern and tag_uuid==bytes(16)):
+                    raise Bad('tag UUID mismatch: '+tag_uuid.hex())
                 p+=16; have_uuid=True
             elif not have_uuid: raise Bad('first tag lacks UUID')
             b=lo|(hi<<32)

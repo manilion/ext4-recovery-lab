@@ -10,7 +10,7 @@ def crc(data, seed=0xffffffff):
         for _ in range(8): seed=(seed>>1)^(0x82f63b78 if seed&1 else 0)
     return seed
 
-def fixture(bs=1024, version=3, wide=True, wrap=False, corrupt=None, escaped=False, multi=False, raw=None, target=80):
+def fixture(bs=1024, version=3, wide=True, wrap=False, corrupt=None, escaped=False, multi=False, raw=None, target=80, tag_uuid=U):
     seq=123; total=16; seed=crc(U); sb=bytearray(bs)
     struct.pack_into('>IIIIII',sb,0,M,4,0,bs,total,1)
     struct.pack_into('>II',sb,24,seq+1,0)
@@ -22,7 +22,7 @@ def fixture(bs=1024, version=3, wide=True, wrap=False, corrupt=None, escaped=Fal
         if version==3: struct.pack_into('>IIII',d,12,target,flags,0,check); off=28
         else:
             struct.pack_into('>IHH',d,12,target,check&0xffff,flags); off=22+(4 if wide else 0)
-        d[off:off+16]=U; struct.pack_into('>I',d,bs-4,crc(d,seed)); return d
+        d[off:off+16]=tag_uuid; struct.pack_into('>I',d,bs-4,crc(d,seed)); return d
     payload=bytearray(raw if raw is not None else b'X'*bs)
     if escaped: payload[:4]=bytes(4)
     d=descriptor(payload,target,8|(1 if escaped else 0))
@@ -66,6 +66,21 @@ class ModernJournal(unittest.TestCase):
         self.assertEqual(sum(report['rejection_reasons'].values()),report['rejected_starts'])
         self.assertLessEqual(len(report['rejection_examples']),32)
         self.assertTrue(all(x['sequence']==123 for x in report['rejection_examples']))
+    def test_zero_descriptor_uuid_with_bound_checksums(self):
+        for version in (2,3):
+            for wide in (False,True):
+                with self.subTest(version=version,wide=wide):
+                    report,tx=self.parse(fixture(version=version,wide=wide,tag_uuid=bytes(16),multi=True))
+                    self.assertEqual(set(tx[123]['tags']),{80,81})
+                    self.assertEqual(report['rejected_starts'],0)
+                    report,tx=self.parse(fixture(version=version,wide=wide,tag_uuid=bytes(16),corrupt='payload'))
+                    self.assertFalse(tx)
+                    self.assertGreater(report['rejection_reasons'].get('journal payload checksum mismatch',0),0)
+    def test_foreign_descriptor_uuid_with_valid_checksums(self):
+        for version in (2,3):
+            report,tx=self.parse(fixture(version=version,tag_uuid=b'F'*16))
+            self.assertFalse(tx)
+            self.assertGreater(report['rejection_reasons'].get('tag UUID mismatch: '+(b'F'*16).hex(),0),0)
     def test_superblock_corruption(self):
         with self.assertRaisesRegex(Bad,'superblock checksum'): self.parse(fixture(corrupt='super'))
     def test_escape(self):
