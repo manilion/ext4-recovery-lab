@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Record the actual deletion incident, suspected upstream permission trigger and metadata-only recovery use case; distinguish case-specific results from this toolkit's validation.
+- JBD2 rejection diagnostics and checksummed zero-UUID tag compatibility. All four baseline CI jobs passed at `2d94ca7` (including real kernel journal and independent e2fsck).
+
 ## 0.5.0rc1
 
 - Installable Python package, versioned CLI and dependency doctor.
@@ -8,7 +13,7 @@
 - Clone batch simulation supports reviewed UTF-8 relative paths and creates missing non-indexed directories after global payload reservation; rejects symlinks, traversal and prefix conflicts.
 - Exact block-delta archive creation/verification without applying changes; independent source and reconstructed image hashes.
 - Reject non-clean journal state for recovery candidates, retain offline regular-file and independent-fsck defaults.
-- Add strict local release check, CI tests for independent fsck and real kernel Journal, synthetic demo and safety/release documents. Those CI checks are not yet executed.
+- Add strict local release check, CI tests for independent fsck and real kernel Journal, synthetic demo and safety/release documents. Those CI checks were pending at the initial import; see Unreleased for subsequent results.
 
 ## 0.4 preview
 

@@ -8,9 +8,23 @@ A command-line toolkit for inspecting retained ext4/JBD2 metadata, planning reco
 
 > **Safety boundary / 安全边界：** all image inputs must be immutable, offline regular files starting at the ext4 partition's first byte. No raw block devices, journal replay, live mounts, automatic repair, original-image writes or `apply` command. Preserve an independent backup first. `simulate` writes only to a newly created private image clone. Passing local checks does not prove historical file contents are intact.
 
+## Why this project exists / 项目起源与适用场景
+
+This project originated in a real Synology DSM accidental-deletion incident in December 2026. A package uninstall unexpectedly traversed unrelated mounted ext4 volumes. A case-specific recovery workflow restored 4,926 files with a combined logical size of approximately 2.686 TiB, without copying all recovered payload blocks to another disk.
+
+- **Confirmed cause:** RR Manager 4.0-8's data-cleanup phase continued after configuration-path resolution failed with a permission error. The resulting empty path caused recursive cleanup to start at the system working directory (the filesystem root), crossing mounted volumes. The uninstall returned success despite many deletion errors.
+- **Possible upstream trigger:** an App Mover 4.2.104 restore-path defect could merge package-private directories into their shared parent directories and change parent permissions. The incident log confirms permission denials on shared package directories; the causal link to App Mover remains a hypothesis, not a proven fact.
+- **Recovery scenario:** large ext4 files deleted through filesystem metadata operations, limited spare storage, retained JBD2 history, and payload extents that may still contain original data. The case workflow used historical inode/extent mapping, allocation checks, isolated COW rehearsals, metadata reconstruction, directory/name evidence and independent filesystem checks.
+
+本项目起源于 2026 年 12 月的一次群晖 DSM 大规模误删除事故。RR Manager 4.0-8 在卸载清理数据时遇到路径解析权限错误，未能安全停止，导致递归清理越界至系统根目录及其他挂载卷。App Mover 4.2.104 的恢复路径错误可能造成公共套件目录权限异常，是疑似上游触发条件，尚未证实完整因果关系。
+
+实际案例通过设备专用恢复流程恢复了 4,926 个文件（约 2.686 TiB 逻辑容量）。本工具旨在把这套历史元数据分析、空间冲突检查、隔离演练及数据块复用方法通用化，特别适用于没有足够额外空间完整复制数 TB 数据的恢复研究。它不是已验证的 TB 级原盘写回产品。
+
+[Incident case study / 事故案例与恢复方法](docs/incident-case-study.md)
+
 ## Install / 安装
 
-Linux, Python 3.8+ (syntax compatibility; local tests run on Python 3.13). Analysis uses only the Python standard library. Clone simulation additionally requires a C compiler, libext2fs headers/libraries and e2fsprogs.
+Linux, Python 3.8+ (CI runtime checks have passed on Python 3.8, 3.10 and 3.12). Analysis uses only the Python standard library. Clone simulation additionally requires a C compiler, libext2fs headers/libraries and e2fsprogs.
 
 ```sh
 # Debian / Ubuntu development VM
@@ -105,7 +119,7 @@ Requires the same DSM platform, build and update identity in both inventories. T
 
 Supported parsing scope: ext4 with 1/2/4 KiB blocks, supported 32/64-bit group descriptors, extents, metadata checksums and retained internal JBD2 history. Modern CRC32C v2/v3 and legacy CRC32 v1 records are validated using the supported formats. CRC v1 revoke records have no per-block checksum; v2/v3 checksums do not prove all preceding transaction records survived in a historical ring. Encrypted/inline/unknown layouts, external journal devices, fast commits, unsupported checksum modes and incompatible features are rejected. The engine is not a complete filesystem checker. The source must be offline and stable; reading may affect host access times.
 
-Local tests use libext2fs-created metadata and synthetic journals with independently generated checksums, including corrupt records, reused inodes, sparse files, Unicode paths, and recovery-clone/delta verification. The local environment lacks independent e2fsck/mke2fs and supported reflink. Real kernel journal integration and independent fsck are explicitly required by the GitHub CI configuration, **not yet run or passed** here. See [release status](docs/RELEASE-GATE.md) and `TEST-RESULTS.txt`.
+Local tests use libext2fs-created metadata and synthetic journals with independently generated checksums, including corrupt records, reused inodes, sparse files, Unicode paths, and recovery-clone/delta verification. The local environment lacks independent e2fsck/mke2fs and supported reflink. Real kernel journal integration and independent fsck passed all four jobs in [CI run 50105593593](https://github.com/manilion/ext4-recovery-lab/actions/runs/50105593593) at commit `2d94ca7`. This validates the tested small fixture, not arbitrary journals or multi-terabyte recovery. See [release status](docs/RELEASE-GATE.md) and `TEST-RESULTS.txt`.
 
 ```sh
 python3 -m unittest discover -s tests -v
@@ -116,11 +130,11 @@ bash scripts/test-kernel-journal.sh
 
 ## Roadmap / 后续
 
-1. Pass independent e2fsck and real kernel journal tests on supported Linux runners; test reflink success on an appropriate filesystem.
+1. Keep the independent e2fsck and real kernel journal CI gates green; expand the real-kernel fixture matrix and test reflink success on an appropriate filesystem.
 2. Expand historical directory tree evidence, indexed directory handling and journal retention cases; benchmark large batch extent construction.
 3. Design a safe, genuinely scalable COW backend and resumable validated metadata plan. No production device writeback until independent testing, failure injection, backup and rollback requirements are satisfied.
 
-The release candidate is intended for a **private development repository**. No public licensing decision has been made. Third-party libext2fs is used as a separately installed system dependency, not vendored. See [CONTRIBUTING](CONTRIBUTING.md) and [SECURITY](SECURITY.md).
+This public development repository contains a research preview, not a production release. No public licensing decision has been made; public visibility alone does not grant an open-source license. Third-party libext2fs is used as a separately installed system dependency, not vendored. See [CONTRIBUTING](CONTRIBUTING.md) and [SECURITY](SECURITY.md).
 
 ## Technical references
 
