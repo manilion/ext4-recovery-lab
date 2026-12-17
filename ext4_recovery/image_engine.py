@@ -2,7 +2,7 @@
 No replay, mount, device access or original-image writes. All results candidates.
 """
 import os, stat, struct, uuid, functools, bisect, zlib
-from collections import defaultdict
+from collections import defaultdict, OrderedDict
 from .metadata import parse_node, le16, le32
 
 MAGIC = 0xc03b3998
@@ -199,11 +199,20 @@ class InternalJournal:
         if self.size%fs.bs or pos*fs.bs!=self.size: raise Bad('journal extent size mismatch')
         self.starts=[r[0] for r in self.ranges]
     def read(self,off,n):
-        if off%self.fs.bs or n!=self.fs.bs or off+n>self.size: raise Bad('invalid journal read')
-        l=off//self.fs.bs; i=bisect.bisect_right(self.starts,l)-1
-        a,p,k,u=self.ranges[i]
-        if not a<=l<a+k: raise Bad('journal mapping gap')
-        return self.fs.block(p+l-a)
+        bs=self.fs.bs
+        if off<0 or n<0 or off%bs or n%bs or off+n>self.size:
+            raise Bad('invalid journal read')
+        if not n: return b''
+        l=off//bs; left=n//bs; chunks=[]
+        while left:
+            i=bisect.bisect_right(self.starts,l)-1
+            if i<0: raise Bad('journal mapping gap')
+            a,p,k,u=self.ranges[i]
+            if u or not a<=l<a+k: raise Bad('journal mapping gap')
+            take=min(left,a+k-l)
+            chunks.append(self.fs.r.read((p+l-a)*bs,take*bs))
+            l+=take; left-=take
+        return b''.join(chunks)
 
 class Journal:
     """JBD2 historical scan (v1 CRC32; v2/v3 CRC32C). Never replay.
@@ -227,8 +236,23 @@ class Journal:
         self.seed=crc32c(self.uuid)
         if self.checksum_version>1:
             if s[80]!=4 or crc32c(s[:252]+bytes(4)+s[256:1024])!=be32(s,252): raise Bad('journal superblock checksum mismatch or unknown type')
-        self.tx={}; self.index=defaultdict(list); self.revokes=defaultdict(set); self.rejected=0; self.rejection_reasons=defaultdict(int); self.rejection_examples=[]; self.ambiguous=set()
-    def block(self,j): return self.src.read(j*self.bs,self.bs)
+        self.tx={}; self.index=defaultdict(list); self.revokes=defaultdict(set); self.rejected=0; self.rejection_reasons=defaultdict(int); self.rejection_examples=[]; self.ambiguous=set(); self._windows=OrderedDict()
+    def block(self,j):
+        # Four 1 MiB logical windows: amortize small reads across scans,
+        # descriptor/payload validation and subsequent historical lookups.
+        # Inputs must remain immutable; caller's unchanged() checks still apply.
+        if not 0<=j<self.total: raise Bad('journal block out of range')
+        span=max(1,(1024*1024)//self.bs)
+        key=j//span
+        if key in self._windows:
+            self._windows.move_to_end(key)
+        else:
+            start=key*span
+            data=self.src.read(start*self.bs,min(span,self.total-start)*self.bs)
+            self._windows[key]=data
+            if len(self._windows)>4: self._windows.popitem(last=False)
+        off=(j%span)*self.bs
+        return self._windows[key][off:off+self.bs]
     def next(self,j): return self.first if j+1==self.total else j+1
     def tags(self,data):
         p=12; modern=self.checksum_version>1

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Bounded journal read-ahead and contiguous internal-journal extent reads, retaining transaction validation and read-only input requirements.
+
 - Record the actual deletion incident, suspected upstream permission trigger and metadata-only recovery use case; distinguish case-specific results from this toolkit's validation.
 - JBD2 rejection diagnostics and checksummed zero-UUID tag compatibility. All four baseline CI jobs passed at `2d94ca7` (including real kernel journal and independent e2fsck).
 

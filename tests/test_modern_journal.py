@@ -47,6 +47,27 @@ class ModernJournal(unittest.TestCase):
             with Reader(p) as r:
                 j=Journal(SimpleNamespace(bs=bs,uuid=U,blocks=1000),r).scan()
                 return j.report(),{s:dict(tags=t['tags'], revokes=t['revokes'],payload=j.payload(80,s) if 80 in t['tags'] else None) for s,t in j.tx.items()}
+    def test_bounded_read_ahead(self):
+        class CountingSource:
+            def __init__(self,data): self.data=data; self.size=len(data); self.calls=[]
+            def read(self,off,n):
+                self.calls.append((off,n))
+                return self.data[off:off+n]
+        bs=1024
+        raw=bytearray(fixture(bs))
+        total=5*1024+1
+        raw.extend(bytes(total*bs-len(raw)))
+        struct.pack_into('>I',raw,16,total)
+        raw[252:256]=bytes(4)
+        struct.pack_into('>I',raw,252,crc(raw[:1024]))
+        src=CountingSource(bytes(raw))
+        j=Journal(SimpleNamespace(bs=bs,uuid=U,blocks=1000),src).scan()
+        self.assertIn(123,j.tx)
+        self.assertLessEqual(len(j._windows),4)
+        self.assertLessEqual(len(src.calls),7)
+        self.assertTrue(all(n<=1024*1024 for _,n in src.calls))
+        self.assertEqual(j.payload(80,123),b'X'*bs)
+        with self.assertRaises(Bad): j.block(total)
     def test_v2_v3_sizes_widths_wrap(self):
         for version in (2,3):
             for wide in (False,True):

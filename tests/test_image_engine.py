@@ -31,6 +31,23 @@ class Checksums(unittest.TestCase):
         self.assertEqual(crc32c(b'123456789')^0xffffffff,0xe3069283)
         self.assertEqual(crc32be(b'a'*BS),crc_reference(b'a'*BS))
         self.assertEqual(crc32be(b'b',crc32be(b'a')),crc_reference(b'ab'))
+    def test_internal_journal_range_reads(self):
+        from types import SimpleNamespace
+        bs=1024
+        class Memory:
+            def __init__(self): self.calls=[]
+            def read(self,off,n):
+                self.calls.append((off,n))
+                return b''.join(bytes([i])*bs for i in range(off//bs,(off+n)//bs))
+        r=Memory()
+        j=InternalJournal.__new__(InternalJournal)
+        j.fs=SimpleNamespace(bs=bs,r=r); j.size=5*bs
+        j.ranges=[(0,10,2,False),(2,20,3,False)]; j.starts=[0,2]
+        self.assertEqual(j.read(bs,3*bs),bytes([11])*bs+bytes([20])*bs+bytes([21])*bs)
+        self.assertEqual(r.calls,[(11*bs,bs),(20*bs,2*bs)])
+        self.assertEqual(j.read(0,0),b'')
+        for off,n in [(-bs,bs),(0,-bs),(1,bs),(0,1),(4*bs,2*bs)]:
+            with self.assertRaises(Bad): j.read(off,n)
     def test_device_and_symlink(self):
         with self.assertRaises((Bad,OSError)): Reader('/dev/null')
         with tempfile.TemporaryDirectory() as d:
