@@ -64,7 +64,13 @@ class ModernJournal(unittest.TestCase):
         j=Journal(SimpleNamespace(bs=bs,uuid=U,blocks=1000),src).scan()
         self.assertIn(123,j.tx)
         self.assertLessEqual(len(j._windows),4)
-        self.assertLessEqual(len(src.calls),7)
+        # The first transaction's backward prefix check reads the last
+        # ring window before the sequential scan. With four cached windows
+        # it may be evicted and read again. Count the initial superblock
+        # read, six windows and at most one extra wrap lookup.
+        self.assertLessEqual(len(src.calls),8)
+        self.assertEqual(len([1 for off,n in src.calls if off==0]),2)
+        self.assertLessEqual(sum(n for _,n in src.calls),len(raw)+2*bs)
         self.assertTrue(all(n<=1024*1024 for _,n in src.calls))
         self.assertEqual(j.payload(80,123),b'X'*bs)
         with self.assertRaises(Bad): j.block(total)
