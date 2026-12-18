@@ -53,6 +53,7 @@ Creates a new 32 MiB fixture in a new directory, with real libext2fs metadata an
 | `doctor` | Local dependency report; no mount or device probes |
 | `analyze image` | Filesystem geometry and features |
 | `analyze journal` | Retained committed JBD2 history, checksum v1/v2/v3 |
+| `index create` / `info` / `transactions` / `events` / `check-source` | Local, reusable SQLite inventory of journal transactions and block events |
 | `analyze directory-history` | Historical directory leaves at an explicit sequence |
 | `analyze paths` | Bounded historical path evidence from the root at one sequence |
 | `plan image` | Candidate inode/extent mappings and allocation/conflict checks |
@@ -80,6 +81,24 @@ The numeric IDs above are fixture examples. Select actual IDs from the candidate
 `candidate_only` means the implemented local checks passed. `blocked` means some allocation state is unknown, the inode is ambiguous/reused, blocks overlap, checksums are unavailable, or filesystem/journal state is not clean. Some invalid candidates are rejected entirely. A free block today does not establish that its contents were never overwritten. `sha256_preview` is a digest of candidate bytes now, not a historical authenticity claim. Sparse holes and unwritten extents are logically zero-filled. Export requires a new output file, and checks its contents before publication.
 
 `analyze paths` traverses retained directory leaves from historical root inode 2 without using present-day blocks to fill missing history. Historical paths can be incomplete. Dirents do not store inode generation; name evidence must be reviewed manually. Raw component names are retained as hex. HTree index blocks are not reconstructed.
+
+### Persistent journal inventory / 可复用 Journal 索引
+
+```sh
+ext4-recovery index create filesystem.img --output history.sqlite
+ext4-recovery index info history.sqlite
+ext4-recovery index transactions history.sqlite --since 1700000000 --limit 100
+ext4-recovery index events history.sqlite --block 12345 --limit 100
+ext4-recovery index events history.sqlite --sequence 50
+ext4-recovery index check-source filesystem.img --index history.sqlite
+```
+
+- Create scans and validates retained transactions once, then writes a new private SQLite database (mode 0600, no overwrite). It includes transaction timestamps, sequence and contiguous-chain start, tagged physical blocks, journal positions, revoke events, rejection counts and source fingerprint: SHA256 of the declared logical journal bytes, filesystem UUID and geometry. It stores no payloads or names. The default event limit is 2 million; `--max-events` permits up to 10 million. Index creation still uses the in-memory journal parser and hashes the entire declared journal once after scanning.
+- Queries need only the database; no image re-read. Times use UTC Unix seconds (`--since` inclusive, `--until` exclusive). Transactions are ordered by commit time; events by unsigned numeric sequence and block (not chronological across wrap). Use `next_offset` as `--offset` for pagination. `events` requires a block or sequence; `--limit` permits 1–10,000.
+- `--journal journal.bin` is also supported by create and check-source. Check-source re-hashes the logical journal and checks the stored geometry without reparsing transactions. It does **not** verify database rows or bind the full image. Only use index files you created locally, in a private directory. The index is not a signed or complete history; do not publish it because UUIDs, locations and timestamps may be sensitive.
+- Recovery, export, plan and simulation **always revalidate the original offline image and journal**. No index import or trust path exists. Historical lookup during that scan now uses binary search over per-block events, restricted to physically contiguous chains and stopped by revokes, with uint32 wrap handling.
+
+适合本次事故中反复查询删除时间、事务号、inode 表或 extent 所在物理块的场景。索引建立后不必再次读取原始镜像即可查询已识别的事务与块事件；真正恢复仍须重新验证镜像，不能用数据库直接写回磁盘。
 
 ### Metadata-only clone simulation
 

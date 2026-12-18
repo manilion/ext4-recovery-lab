@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Persist a private, queryable SQLite journal transaction/block-event inventory with bounded results, source fingerprint checking and no recovery trust path.
+- Replace linear historical-block walking with binary search constrained to physically contiguous sequence chains; test against the earlier algorithm across gaps, revokes and wrap.
+
 - Bounded journal read-ahead and contiguous internal-journal extent reads, retaining transaction validation and read-only input requirements.
 
 - Record the actual deletion incident, suspected upstream permission trigger and metadata-only recovery use case; distinguish case-specific results from this toolkit's validation.

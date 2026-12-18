@@ -4,9 +4,10 @@ import argparse
 import json
 import os
 import stat
+import sqlite3
 import sys
 from pathlib import Path
-from ext4_recovery import metadata, plan_audit, dsm_integrity_audit, image_engine, simulator, exporter, path_history, __version__, doctor, delta
+from ext4_recovery import metadata, plan_audit, dsm_integrity_audit, image_engine, simulator, exporter, path_history, __version__, doctor, delta, journal_index
 
 
 def read_export(path, size):
@@ -61,6 +62,17 @@ def main(argv=None):
     a = a.add_subparsers(dest='kind', required=True)
     q = a.add_parser('scan'); q.add_argument('--root', type=Path, default=Path('/')); q.add_argument('--output', type=Path, required=True)
     q = a.add_parser('compare'); q.add_argument('--current', type=Path, required=True); q.add_argument('--baseline', type=Path, required=True); q.add_argument('--output', type=Path, required=True)
+    a = sub.add_parser('index', help='Create or query a local journal metadata inventory')
+    a = a.add_subparsers(dest='kind', required=True)
+    q = a.add_parser('create'); q.add_argument('image', type=Path); q.add_argument('--journal', type=Path); q.add_argument('--output', type=Path, required=True); q.add_argument('--max-events', type=int, default=journal_index.DEFAULT_EVENTS)
+    q = a.add_parser('check-source'); q.add_argument('image', type=Path); q.add_argument('--journal', type=Path); q.add_argument('--index', type=Path, required=True)
+    q = a.add_parser('info'); q.add_argument('index', type=Path)
+    for kind in ('transactions','events'):
+        q = a.add_parser(kind); q.add_argument('index', type=Path); q.add_argument('--sequence', type=int); q.add_argument('--limit', type=int, default=1000); q.add_argument('--offset', type=int, default=0)
+        if kind=='transactions':
+            q.add_argument('--since', type=int); q.add_argument('--until', type=int)
+        else:
+            q.add_argument('--block', type=int)
     a = sub.add_parser('delta', help='Create or verify an offline block difference archive, no apply'); a = a.add_subparsers(dest='kind', required=True)
     q = a.add_parser('create'); q.add_argument('base', type=Path); q.add_argument('result', type=Path); q.add_argument('--output', type=Path, required=True); q.add_argument('--max-changed', type=int, default=delta.MAX_RECORDS)
     q = a.add_parser('verify'); q.add_argument('base', type=Path); q.add_argument('archive', type=Path); q.add_argument('--max-changed', type=int, default=delta.MAX_RECORDS)
@@ -71,6 +83,10 @@ def main(argv=None):
     args = p.parse_args(argv)
     try:
         if args.command=='doctor': return emit(doctor.report())
+        if args.command=='index':
+            if args.kind=='info': return emit(journal_index.info(args.index))
+            if args.kind in ('transactions','events'):
+                return emit(journal_index.query(args.index,args.kind,block=getattr(args,'block',None),sequence=args.sequence,since=getattr(args,'since',None),until=getattr(args,'until',None),limit=args.limit,offset=args.offset))
         if args.command=='delta': return emit(delta.create(args.base,args.result,args.output,args.max_changed) if args.kind=='create' else delta.verify(args.base,args.archive,args.max_changed))
         if args.command=='simulate':
             return emit(simulator.simulate(args.image,args.journal,args.inode,args.sequence,args.output,args.name,args.max_image_bytes,args.allow_no_fsck,args.expected_sha256,args.clone_mode))
@@ -85,7 +101,12 @@ def main(argv=None):
                 else:
                     jp=getattr(args,'journal',None)
                     source=stack.enter_context(image_engine.Reader(jp)) if jp else image_engine.InternalJournal(fs)
-                    j=image_engine.Journal(fs,source).scan()
+                    j=image_engine.Journal(fs,source)
+                    if args.command=='index' and args.kind=='check-source':
+                        return emit(journal_index.check_source(fs,j,args.index))
+                    j.scan()
+                    if args.command=='index':
+                        return emit(journal_index.create(fs,j,args.output,args.max_events))
                     if args.command=='analyze':
                         if args.kind=='directory-history': result=image_engine.directory_history(fs,j,args.inode,args.sequence,args.max_blocks,args.slack)
                         elif args.kind=='paths': result=path_history.paths_at(fs,j,args.sequence,args.inode,args.max_dirs,args.max_blocks)
@@ -113,7 +134,7 @@ def main(argv=None):
         if args.max_inode <= 0: raise ValueError('Invalid inode limit')
         entries = metadata.dir_entries(read_export(args.export,4096),args.max_inode,args.slack)
         return emit({'entries':[{'inode':i,'type':t,'name_hex':n.hex(),'slack_candidate':s} for i,t,n,s in entries], 'note':'Empty result may mean an invalid block or no live entries. Names are candidates, not verified historical paths.'})
-    except (OSError,ValueError,KeyError) as e:
+    except (OSError,ValueError,KeyError,sqlite3.Error) as e:
         print('ERROR: '+str(e),file=sys.stderr); return 2
 
 

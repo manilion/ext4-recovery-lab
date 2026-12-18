@@ -236,7 +236,7 @@ class Journal:
         self.seed=crc32c(self.uuid)
         if self.checksum_version>1:
             if s[80]!=4 or crc32c(s[:252]+bytes(4)+s[256:1024])!=be32(s,252): raise Bad('journal superblock checksum mismatch or unknown type')
-        self.tx={}; self.index=defaultdict(list); self.revokes=defaultdict(set); self.rejected=0; self.rejection_reasons=defaultdict(int); self.rejection_examples=[]; self.ambiguous=set(); self._windows=OrderedDict()
+        self.tx={}; self.index=defaultdict(list); self.revokes=defaultdict(list); self.rejected=0; self.rejection_reasons=defaultdict(int); self.rejection_examples=[]; self.ambiguous=set(); self._windows=OrderedDict(); self._chain_start={}; self._scanned=False
     def block(self,j):
         # Four 1 MiB logical windows: amortize small reads across scans,
         # descriptor/payload validation and subsequent historical lookups.
@@ -330,7 +330,7 @@ class Journal:
         # CRC v1 covers descriptor/data, but not revokes. A valid suffix can omit
         # leading revoke records, especially across ring wrap. Compare candidates
         # sharing a commit, keeping only a strictly longer physical chain.
-        if self.tx or self.index: raise Bad("journal scan already performed")
+        if self._scanned: raise Bad("journal scan already performed")
         occupied=set(); chains={}; failed=set()
         for pos in range(self.first,self.total):
             if pos in occupied: continue
@@ -371,23 +371,53 @@ class Journal:
                 if b in owners and owners[b]!=seq: conflicts.update((seq,owners[b]))
                 owners[b]=seq
         for seq in conflicts: self.ambiguous.add(seq); self.tx.pop(seq,None)
+        self._build_history_index()
+        self._scanned=True
+        return self
+    def _build_history_index(self):
+        # Find the first sequence of each physically contiguous chain. Numeric
+        # sequence adjacency alone is insufficient across overwritten ring gaps.
+        # A full 2**32-sequence cycle is impossible under the journal size cap.
+        for seq,t in self.tx.items():
+            prev=self.tx.get((seq-1)&0xffffffff)
+            if prev is not None and prev['next']==t['start']: continue
+            cur=seq
+            while cur not in self._chain_start:
+                self._chain_start[cur]=seq
+                nex=(cur+1)&0xffffffff
+                if nex not in self.tx or self.tx[cur]['next']!=self.tx[nex]['start']: break
+                cur=nex
+        if len(self._chain_start)!=len(self.tx): raise Bad('invalid journal sequence chain')
+        # Sort by unsigned numeric sequence for binary searches; modular
+        # distance and chain start below prevent crossing wrap/gaps incorrectly.
         for seq,t in self.tx.items():
             for b in t['tags']: self.index[b].append(seq)
-            for b in t['revokes']: self.revokes[b].add(seq)
-        return self
+            for b in t['revokes']: self.revokes[b].append(seq)
+        for events in (self.index,self.revokes):
+            for seqs in events.values(): seqs.sort()
     def payload(self,b,s):
         j,f=self.tx[s]['tags'][b]; d=self.block(j)
         return struct.pack('>I',MAGIC)+d[4:] if f&1 else d
     def historical(self,b,s):
-        # Only walk contiguous committed transactions, no disk fallback or guessed sequence.
-        for _ in range(len(self.tx)):
-            t=self.tx.get(s)
-            if t is None or b in t['revokes']: return None
-            if b in t['tags']: return self.payload(b,s)
-            prev=(s-1)&0xffffffff
-            if prev not in self.tx or self.tx[prev]['next']!=t['start']: return None
-            s=prev
-        return None
+        # Find the nearest previous tag/revoke in the same contiguous chain.
+        # No current-disk fallback and no crossing an ambiguous or missing
+        # transaction. O(log events_for_block) instead of O(transactions).
+        first=self._chain_start.get(s)
+        if first is None: return None
+        reach=(s-first)&0xffffffff
+        def nearest(seqs):
+            if not seqs: return None
+            i=bisect.bisect_right(seqs,s)
+            # Negative index intentionally selects the highest sequence after wrap.
+            v=seqs[i-1]
+            d=(s-v)&0xffffffff
+            return (d,v) if d<=reach else None
+        tag=nearest(self.index.get(b))
+        revoke=nearest(self.revokes.get(b))
+        if tag is None or (revoke is not None and revoke[0]<=tag[0]): return None
+        # Transaction records are immutable after scan. Fail closed if a caller
+        # has nevertheless removed a tag (e.g. test fault injection).
+        return self.payload(b,tag[1]) if b in self.tx[tag[1]]['tags'] else None
     def report(self):
         return dict(checksum={1:'legacy_crc32_v1',2:'crc32c_v2',3:'crc32c_v3'}[self.checksum_version],historical_completeness='not_guaranteed',head_sequence=self.seq,start=self.start,journal_errno=self.errno,rejected_starts=self.rejected,rejection_reasons=dict(self.rejection_reasons),rejection_examples=self.rejection_examples,ambiguous_sequences=sorted(self.ambiguous),transactions=[dict({k:v for k,v in t.items() if k not in ('tags','revokes')},blocks=len(t['tags']),revoked=len(t['revokes'])) for t in self.tx.values()])
 

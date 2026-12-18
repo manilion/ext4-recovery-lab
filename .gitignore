@@ -26,3 +26,10 @@ dist/
 .ext4-sim-*/
 .ext4-delta-*/
 *.delta
+
+# Local journal indexes may contain sensitive filesystem metadata.
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+.ext4-index-*/

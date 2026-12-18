@@ -41,6 +41,18 @@ class ExportPaths(unittest.TestCase):
             self.assertFalse(report['paths']); self.assertTrue(report['issues'])
     def test_unknown_sequence(self):
         r=self.cli('analyze','paths',self.img,'--journal',self.j,'--sequence',99); self.assertNotEqual(r.returncode,0)
+    def test_external_journal_index_cli(self):
+        index=self.dir/'history.sqlite'
+        p=self.cli('index','create',self.img,'--journal',self.j,'--output',index)
+        self.assertEqual(p.returncode,0,p.stderr)
+        self.assertEqual(json.loads(p.stdout)['transaction_count'],1)
+        p=self.cli('index','check-source',self.img,'--journal',self.j,'--index',index)
+        self.assertEqual(p.returncode,0,p.stderr)
+        self.assertTrue(json.loads(p.stdout)['source_matches'])
+        with ie.Reader(self.img) as r: b,_=ie.FS(r).inode_loc(self.ino)
+        p=self.cli('index','events',index,'--block',b)
+        self.assertEqual(p.returncode,0,p.stderr)
+        self.assertEqual(json.loads(p.stdout)['rows'][0]['sequence'],50)
     def test_modern_journal_end_to_end(self):
         from test_modern_journal import fixture
         old=self.dir/'names.old'; raw=old.read_bytes()[:BS]

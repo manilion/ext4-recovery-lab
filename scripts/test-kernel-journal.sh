@@ -41,6 +41,9 @@ e2fsck -fn "$IMG"
 # Independently verify expected payload, no synthetic Journal supplied.
 python3 "$ROOT/ext4-recovery" analyze journal "$IMG" > "$T/journal.json"
 cat "$T/journal.json"
+python3 "$ROOT/ext4-recovery" index create "$IMG" --output "$T/journal.sqlite"
+python3 "$ROOT/ext4-recovery" index check-source "$IMG" --index "$T/journal.sqlite"
+python3 "$ROOT/ext4-recovery" index transactions "$T/journal.sqlite" > "$T/index-transactions.json"
 # Independent view of the disposable kernel-generated journal, for CI diagnosis.
 if command -v debugfs >/dev/null; then
   debugfs -R 'logdump -O' "$IMG" 2>&1 | head -n 120 || true
@@ -52,6 +55,9 @@ p=pathlib.Path(sys.argv[1]); ino=int(sys.argv[2]); cli=pathlib.Path(sys.argv[3])
 report=json.loads((p/'plan.json').read_text()); print(json.dumps(report['summary'],indent=2))
 assert report['journal']['checksum'] in ('crc32c_v2','crc32c_v3'), report['journal']['checksum']
 assert not report['truncated']
+indexed=json.loads((p/'index-transactions.json').read_text())
+assert indexed['next_offset'] is None
+assert {r['sequence'] for r in indexed['rows']}=={r['seq'] for r in json.loads((p/'journal.json').read_text())['transactions']}
 rows=[r for r in report['candidates'] if r['inode']==ino and r['status']=='candidate_only']
 assert len(rows)==1, report
 h=hashlib.sha256(b'kernel-journal-fixture\n'*300).hexdigest()
