@@ -79,6 +79,7 @@ int main(int argc,char **argv){
  ext2_filsys fs; CK(ext2fs_open(path,EXT2_FLAG_RW|EXT2_FLAG_64BITS,0,0,unix_io_manager,&fs));
  REQUIRE((fs->super->s_state & EXT2_VALID_FS) && !(fs->super->s_state & EXT2_ERROR_FS) && !ext2fs_has_feature_journal_needs_recovery(fs->super),"unclean filesystem");
  CK(ext2fs_check_desc(fs)); CK(ext2fs_read_bitmaps(fs)); fs->umask=077;
+ REQUIRE(EXT2FS_CLUSTER_RATIO(fs)==1,"cluster allocation not supported");
  uint64_t total=0,limit=ext2fs_blocks_count(fs->super);
  /* Check every item against the untouched clone first. */
  for(unsigned i=0;i<count;i++){
@@ -90,17 +91,21 @@ int main(int argc,char **argv){
   if(parent){errcode_t rc=ext2fs_lookup(fs,parent,base,(int)strlen(base),NULL,&existing); REQUIRE(rc==EXT2_ET_FILE_NOT_FOUND,"destination exists or lookup failed");}
   uint64_t eof=(x->size-1)/fs->blocksize+1,prev=0;
   for(unsigned j=0;j<x->count;j++){
-   struct range r=x->r[j]; REQUIRE(r.n && r.p>=fs->super->s_first_data_block && r.p<limit && r.n<=limit-r.p && r.l>=prev && r.l<eof && r.n<=eof-r.l && r.u<=1,"invalid extent bounds");
+   struct range r=x->r[j]; REQUIRE(r.n && r.p>=fs->super->s_first_data_block && r.p<limit && r.n<=limit-r.p && r.l>=prev && r.l<eof && r.n<=eof-r.l && r.u<=1 && r.l<(UINT64_C(1)<<32) && r.n<=(UINT64_C(1)<<32)-r.l && r.p<(UINT64_C(1)<<48) && r.n<=(UINT64_C(1)<<48)-r.p,"invalid extent bounds");
    REQUIRE(r.n<=1048576-total,"prototype batch block limit exceeded"); total+=r.n; x->total+=r.n; prev=r.l+r.n;
-   for(uint64_t k=0;k<r.n;k++) REQUIRE(!ext2fs_test_block_bitmap2(fs->block_map,r.p+k),"candidate block allocated");
+   /* libext2fs returns 1 only for an entirely clear range, or an error code
+    * for invalid bitmap geometry. Do not accept any other nonzero value. */
+   REQUIRE(ext2fs_test_block_bitmap_range2(fs->block_map,r.p,(unsigned)r.n)==1,"candidate block allocated");
   }
  }
  /* Reserve ALL payloads before constructing ANY inode/extent or expanding dirs.
   * Overlap across or within candidates aborts the private clone. */
  for(unsigned i=0;i<count;i++){
   struct item *x=&a[i];
-  for(unsigned j=0;j<x->count;j++) for(uint64_t k=0;k<x->r[j].n;k++){
-   blk64_t b=x->r[j].p+k; REQUIRE(!ext2fs_test_block_bitmap2(fs->block_map,b),"candidate physical overlap"); ext2fs_block_alloc_stats2(fs,b,1);
+  for(unsigned j=0;j<x->count;j++){
+   struct range r=x->r[j];
+   REQUIRE(ext2fs_test_block_bitmap_range2(fs->block_map,r.p,(unsigned)r.n)==1,"candidate physical overlap");
+   ext2fs_block_alloc_stats_range(fs,r.p,(blk_t)r.n,1);
   }
   /* Claim original free inode numbers rather than letting an earlier file
    * allocate an inode needed by another selected historical candidate. */
@@ -112,7 +117,24 @@ int main(int argc,char **argv){
   struct ext3_extent_header *h=(struct ext3_extent_header*)in.i_block; h->eh_magic=0xf30a; h->eh_max=4;
   CK(ext2fs_inode_size_set(fs,&in,x->size)); CK(ext2fs_iblk_set(fs,&in,x->total)); CK(ext2fs_write_new_inode(fs,x->ino,&in));
   ext2_extent_handle_t eh; CK(ext2fs_extent_open(fs,x->ino,&eh));
-  for(unsigned j=0;j<x->count;j++) for(uint64_t k=0;k<x->r[j].n;k++) CK(ext2fs_extent_set_bmap(eh,x->r[j].l+k,x->r[j].p+k,x->r[j].u?EXT2_EXTENT_SET_BMAP_UNINIT:0));
+  /* Append complete extent records, not individual block mappings. The
+   * preflight guaranteed ascending, nonoverlapping logical ranges. Keep
+   * initialized/unwritten encoding limits distinct; libext2fs handles splits
+   * and extent checksums. Seek back to the last inserted leaf before appending
+   * so a tree split or parent repair cannot leave us at an internal node. */
+  uint64_t last=0; int have_last=0;
+  for(unsigned j=0;j<x->count;j++){
+   struct range r=x->r[j]; uint64_t max=r.u?EXT_UNINIT_MAX_LEN:EXT_INIT_MAX_LEN;
+   for(uint64_t k=0;k<r.n;){
+    unsigned n=(unsigned)((r.n-k>max)?max:r.n-k);
+    struct ext2fs_extent ex={.e_pblk=r.p+k,.e_lblk=r.l+k,.e_len=n,
+       .e_flags=EXT2_EXTENT_FLAGS_LEAF|(r.u?EXT2_EXTENT_FLAGS_UNINIT:0)};
+    if(have_last) CK(ext2fs_extent_goto(eh,last));
+    CK(ext2fs_extent_insert(eh,have_last?EXT2_EXTENT_INSERT_AFTER:0,&ex));
+    if(have_last) CK(ext2fs_extent_fix_parents(eh));
+    last=r.l+k; have_last=1; k+=n;
+   }
+  }
   ext2fs_extent_free(eh); CK(ext2fs_read_inode(fs,x->ino,&in)); blk64_t mapped; CK(ext2fs_count_blocks(fs,x->ino,&in,&mapped)); CK(ext2fs_iblk_set(fs,&in,mapped)); CK(ext2fs_write_inode(fs,x->ino,&in));
   ext2_ino_t parent; const char *base; REQUIRE(!resolve_parent(fs,x->name,1,&parent,&base) && parent,"cannot create destination parent");
   errcode_t rc=ext2fs_link(fs,parent,base,x->ino,EXT2_FT_REG_FILE);

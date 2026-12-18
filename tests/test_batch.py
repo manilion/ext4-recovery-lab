@@ -46,6 +46,44 @@ class Batch(unittest.TestCase):
         try: result=subprocess.run([str(self.native),str(fd)],input='\n'.join(rows)+'\n',text=True,capture_output=True,pass_fds=(fd,))
         finally: os.close(fd)
         self.assertNotEqual(result.returncode,0); self.assertIn('candidate physical overlap',result.stderr); self.unchanged()
+    def test_native_range_append_many_extents_and_unwritten(self):
+        # Synthetic mappings only: on a fresh clone reserve a free physical
+        # span and map 350+ separated logical extents. Force leaf-node splitting
+        # beyond the first 4KiB extent block, alternate initialized/unwritten,
+        # and independently verify all mappings, allocation, bytes and fsck.
+        clone=self.dir/'native-ranges.img'; shutil.copyfile(self.img,clone)
+        ino=self.inos[0]
+        ranges=[]
+        with ie.Reader(self.img) as r:
+            fs=ie.FS(r); gen=ie.inode_meta(fs.inode(ino))['generation']
+            n=1744
+            physical=next(b for b in range(fs.first,fs.blocks-n)
+                          if not fs.intersects_metadata(b,b+n) and fs.allocation(b,n)==(0,0))
+            ranges.append((0,physical,1024,False))
+            for i in range(360):
+                ranges.append((1025+i*3,physical+1024+i*2,2,bool(i%2)))
+            size=(ranges[-1][0]+2)*BS
+            source=r.read(physical*BS,n*BS)
+        lines=['1','%d %d %d %d 72616e6765732e62696e'%(ino,gen,size,len(ranges))]
+        lines.extend('%d %d %d %d'%(l,p,n,u) for l,p,n,u in ranges)
+        fd=os.open(clone,os.O_RDWR)
+        try: result=subprocess.run([str(self.native),str(fd)],input='\n'.join(lines)+'\n',text=True,capture_output=True,pass_fds=(fd,))
+        finally: os.close(fd)
+        self.assertEqual(result.returncode,0,result.stderr)
+        with ie.Reader(clone) as r:
+            fs=ie.FS(r); raw=fs.inode(ino)
+            self.assertGreaterEqual(ie.le16(raw,46),1)
+            self.assertTrue(fs.inode_valid(ino,raw))
+            self.assertEqual(ie.extents(fs,ino,raw,fs.block),ranges)
+            self.assertEqual(fs.allocation(physical,1744),(1744,0))
+            self.assertEqual(r.read(physical*BS,1744*BS),source)
+            simulator.check_directory(fs,ino,'ranges.bin')
+        fsck=shutil.which('e2fsck')
+        if fsck:
+            result=subprocess.run([fsck,'-fn',str(clone)],capture_output=True,text=True)
+            self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+        self.unchanged()
+
     def test_reflink_explicit_no_fallback(self):
         with patch('fcntl.ioctl',side_effect=OSError(errno.EOPNOTSUPP,'unsupported')):
             with self.assertRaisesRegex(ie.Bad,'no full-copy fallback'): self.batch(clone_mode='reflink')

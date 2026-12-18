@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Reserve candidate data with whole-range bitmap checks and allocation accounting, then append complete extent records on the isolated clone instead of mapping every data block individually. Existing batch limits, mapping verification, source hashes and independent fsck remain in force.
+
 - Persist a private, queryable SQLite journal transaction/block-event inventory with bounded results, source fingerprint checking and no recovery trust path.
 - Replace linear historical-block walking with binary search constrained to physically contiguous sequence chains; test against the earlier algorithm across gaps, revokes and wrap.
 
