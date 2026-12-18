@@ -54,6 +54,14 @@ static int resolve_parent(ext2_filsys fs,const char *path,int create,ext2_ino_t 
  }
  *parent=dir; *basename=part; return 0;
 }
+/* Count data AND external extent-tree blocks using the read-only iterator.
+ * The extent tree root resides inside the inode and is not a disk block. */
+static int count_mapping(ext2_filsys fs,blk64_t *block,e2_blkcnt_t logical,
+                         blk64_t ref,int offset,void *private){
+ (void)fs; (void)logical; (void)ref; (void)offset;
+ if(*block) ++*(blk64_t*)private;
+ return 0;
+}
 int main(int argc,char **argv){
  REQUIRE(argc==2,"expected private clone fd");
  char *end; long fd=strtol(argv[1],&end,10); struct stat st;
@@ -135,7 +143,9 @@ int main(int argc,char **argv){
     last=r.l+k; have_last=1; k+=n;
    }
   }
-  ext2fs_extent_free(eh); CK(ext2fs_read_inode(fs,x->ino,&in)); blk64_t mapped; CK(ext2fs_count_blocks(fs,x->ino,&in,&mapped)); CK(ext2fs_iblk_set(fs,&in,mapped)); CK(ext2fs_write_inode(fs,x->ino,&in));
+  ext2fs_extent_free(eh); CK(ext2fs_read_inode(fs,x->ino,&in)); blk64_t mapped=0;
+  CK(ext2fs_block_iterate3(fs,x->ino,BLOCK_FLAG_READ_ONLY,NULL,count_mapping,&mapped));
+  REQUIRE(mapped>=x->total,"extent block accounting incomplete"); CK(ext2fs_iblk_set(fs,&in,mapped)); CK(ext2fs_write_inode(fs,x->ino,&in));
   ext2_ino_t parent; const char *base; REQUIRE(!resolve_parent(fs,x->name,1,&parent,&base) && parent,"cannot create destination parent");
   errcode_t rc=ext2fs_link(fs,parent,base,x->ino,EXT2_FT_REG_FILE);
   if(rc==EXT2_ET_DIR_NO_SPACE){CK(ext2fs_expand_dir(fs,parent)); rc=ext2fs_link(fs,parent,base,x->ino,EXT2_FT_REG_FILE);} CK(rc);
